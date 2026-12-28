@@ -141,6 +141,176 @@ void main() {
         expect(receivedData, isNull);
       });
 
+      test('should receive several packets one call at a time', () async {
+        await socket1.bind();
+        await socket2.bind();
+
+        for (var i = 0; i < 3; i++) {
+          socket1.sendPacket(
+            OscMessage('/repeat/$i', <OscArgument>[]),
+            InternetAddress.loopbackIPv4,
+            socket2.localPort!,
+          );
+          final event = await socket2.receivePacket(
+            const Duration(seconds: 2),
+          );
+          expect(
+            event?.asMessage.addressPattern.toString(),
+            equals('/repeat/$i'),
+          );
+        }
+      });
+
+      test('should keep packets that arrive between two calls', () async {
+        await socket1.bind();
+        await socket2.bind();
+
+        for (var i = 0; i < 5; i++) {
+          socket1.sendPacket(
+            OscMessage('/queued/$i', <OscArgument>[]),
+            InternetAddress.loopbackIPv4,
+            socket2.localPort!,
+          );
+        }
+
+        for (var i = 0; i < 5; i++) {
+          final event = await socket2.receivePacket(
+            const Duration(seconds: 2),
+          );
+          expect(
+            event?.asMessage.addressPattern.toString(),
+            equals('/queued/$i'),
+          );
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+      });
+
+      test('should receive again after a timeout', () async {
+        await socket1.bind();
+        await socket2.bind();
+
+        expect(
+          await socket2.receivePacket(const Duration(milliseconds: 50)),
+          isNull,
+        );
+
+        socket1.sendPacket(
+          OscMessage('/after/timeout', <OscArgument>[]),
+          InternetAddress.loopbackIPv4,
+          socket2.localPort!,
+        );
+        final event = await socket2.receivePacket(const Duration(seconds: 2));
+        expect(
+          event?.asMessage.addressPattern.toString(),
+          equals('/after/timeout'),
+        );
+      });
+
+      test('should receive again after a malformed packet', () async {
+        await socket1.bind();
+        await socket2.bind();
+
+        socket1.socket!.send(
+          <int>[1, 2, 3, 4],
+          InternetAddress.loopbackIPv4,
+          socket2.localPort!,
+        );
+        await expectLater(
+          socket2.receivePacket(const Duration(seconds: 2)),
+          throwsA(isA<OscDecodingException>()),
+        );
+
+        socket1.sendPacket(
+          OscMessage('/after/error', <OscArgument>[]),
+          InternetAddress.loopbackIPv4,
+          socket2.localPort!,
+        );
+        final event = await socket2.receivePacket(const Duration(seconds: 2));
+        expect(
+          event?.asMessage.addressPattern.toString(),
+          equals('/after/error'),
+        );
+      });
+
+      test('should still send after receiving a packet', () async {
+        await socket1.bind();
+        await socket2.bind();
+
+        // Reply from the socket that received the packet
+        socket1.sendPacket(
+          OscMessage('/ping', <OscArgument>[]),
+          InternetAddress.loopbackIPv4,
+          socket2.localPort!,
+        );
+        final ping = await socket2.receivePacket(const Duration(seconds: 2));
+        socket2.sendPacket(
+          OscMessage('/pong', <OscArgument>[]),
+          ping!.remoteAddress,
+          ping.remotePort,
+        );
+
+        final pong = await socket1.receivePacket(const Duration(seconds: 2));
+        expect(pong?.asMessage.addressPattern.toString(), equals('/pong'));
+      });
+
+      test('should reject a second receive while one is waiting', () async {
+        await socket1.bind();
+        await socket2.bind();
+
+        final first = socket2.receivePacket(const Duration(seconds: 2));
+        await expectLater(socket2.receivePacket(), throwsStateError);
+
+        // The first call is not affected
+        socket1.sendPacket(
+          OscMessage('/first', <OscArgument>[]),
+          InternetAddress.loopbackIPv4,
+          socket2.localPort!,
+        );
+        expect(
+          (await first)?.asMessage.addressPattern.toString(),
+          equals('/first'),
+        );
+      });
+
+      test('should complete a waiting receive when closed', () async {
+        await socket1.bind();
+        final waiting = socket1.receivePacket();
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        await socket1.close();
+        expect(await waiting.timeout(const Duration(seconds: 2)), isNull);
+      });
+
+      test('should stay usable after disabling event-driven mode', () async {
+        await socket1.bind();
+        await socket2.bind(eventDriven: true);
+        await socket2.disableEventDrivenMode();
+
+        expect(socket2.isEventDriven, isFalse);
+        expect(socket2.isBound, isTrue);
+
+        for (var i = 0; i < 2; i++) {
+          socket1.sendPacket(
+            OscMessage('/direct/$i', <OscArgument>[]),
+            InternetAddress.loopbackIPv4,
+            socket2.localPort!,
+          );
+          final event = await socket2.receivePacket(
+            const Duration(seconds: 2),
+          );
+          expect(
+            event?.asMessage.addressPattern.toString(),
+            equals('/direct/$i'),
+          );
+        }
+
+        final bytesSent = socket2.sendPacket(
+          OscMessage('/direct/reply', <OscArgument>[]),
+          InternetAddress.loopbackIPv4,
+          socket1.localPort!,
+        );
+        expect(bytesSent, greaterThan(0));
+      });
+
       test('should send to localhost convenience method', () async {
         await socket1.bind();
         await socket2.bind();

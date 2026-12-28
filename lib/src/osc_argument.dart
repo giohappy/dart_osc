@@ -226,7 +226,10 @@ class OscArgument {
   }
 
   @override
-  int get hashCode => Object.hash(typeTag, value);
+  int get hashCode => Object.hash(
+        typeTag,
+        value is List<Object?> ? Object.hashAll(value as List<Object?>) : value,
+      );
 
   @override
   String toString() {

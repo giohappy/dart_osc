@@ -135,6 +135,13 @@ class OscArgument {
   /// Creates an Infinitum argument (type tag 'I') - extended type
   factory OscArgument.infinitum() => const OscArgument._('I', double.infinity);
 
+  /// Creates an array argument (type tags '[' and ']') - extended type
+  ///
+  /// Arrays can contain any argument type, including other arrays. The
+  /// [typeTag] is '[' and the [value] an unmodifiable `List<OscArgument>`.
+  factory OscArgument.array(List<OscArgument> elements) =>
+      OscArgument._('[', List<OscArgument>.unmodifiable(elements));
+
   /// Creates an argument from a type tag and raw value
   ///
   /// This is used internally for decoding. The value should already be
@@ -172,6 +179,8 @@ class OscArgument {
         return OscArgument.nil();
       case 'I':
         return OscArgument.infinitum();
+      case '[':
+        return OscArgument.array(value as List<OscArgument>);
       default:
         throw OscArgumentException('Unknown OSC type tag: $typeTag');
     }
@@ -187,6 +196,8 @@ class OscArgument {
       case 'N':
       case 'I':
         return false;
+      case '[':
+        return (value as List<OscArgument>).any((element) => element.hasData);
       default:
         return true;
     }
@@ -218,11 +229,24 @@ class OscArgument {
           thisMidi[3] == otherMidi[3];
     }
 
+    if (typeTag == '[') {
+      final thisArray = value as List<OscArgument>;
+      final otherArray = other.value as List<OscArgument>;
+      if (thisArray.length != otherArray.length) return false;
+      for (var i = 0; i < thisArray.length; i++) {
+        if (thisArray[i] != otherArray[i]) return false;
+      }
+      return true;
+    }
+
     return value == other.value;
   }
 
   @override
-  int get hashCode => Object.hash(typeTag, value);
+  int get hashCode => Object.hash(
+        typeTag,
+        value is List<Object?> ? Object.hashAll(value as List<Object?>) : value,
+      );
 
   @override
   String toString() {
@@ -259,6 +283,8 @@ class OscArgument {
         return 'OscArgument.nil()';
       case 'I':
         return 'OscArgument.infinitum()';
+      case '[':
+        return 'OscArgument.array($value)';
       default:
         return 'OscArgument(typeTag: $typeTag, value: $value)';
     }

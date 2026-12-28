@@ -405,7 +405,8 @@ try {
 OSC bundles must follow timing constraints:
 
 ```dart
-// Nested bundles must have time tags >= parent bundle time tag
+// Nested bundles must have time tags >= parent bundle time tag,
+// or be immediate. Decoding a received bundle does not check this.
 final parentTime = OscTimeTag.fromNtpTimestamp(0x1000);
 final childTime = OscTimeTag.fromNtpTimestamp(0x2000); // Later time - OK
 

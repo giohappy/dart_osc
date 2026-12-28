@@ -122,32 +122,22 @@ class OscMessage extends OscPacket {
     );
     offset += addressResult.bytesRead;
 
-    // Try to decode type tag string (may be missing in legacy implementations)
+    // Decode type tag string (may be missing in legacy implementations)
     OscTypeTagString? typeTagString;
     var arguments = <OscArgument>[];
 
-    if (offset < bytes.length) {
-      // Peek at the next string to see if it starts with comma
-      try {
-        final typeTagResult = decoder.decodeString(
-          bytes,
-          offset,
-        );
-        if (typeTagResult.value.startsWith(',')) {
-          // This is a type tag string
-          typeTagString = OscTypeTagString.parse(typeTagResult.value);
-          offset += typeTagResult.bytesRead;
+    // A type tag string always starts with a comma. Without one there is no
+    // way to know the argument types, so any remaining data is ignored.
+    if (offset < bytes.length && bytes[offset] == 0x2c) {
+      final typeTagResult = decoder.decodeString(
+        bytes,
+        offset,
+      );
+      typeTagString = OscTypeTagString.parse(typeTagResult.value);
+      offset += typeTagResult.bytesRead;
 
-          // Decode arguments based on type tags
-          arguments = _decodeArguments(decoder, bytes, offset, typeTagString);
-        } else {
-          // No type tag string, this might be legacy format or actual argument data
-          // For now, we'll assume there are no arguments
-          // In a full implementation, you might try to infer types
-        }
-      } catch (e) {
-        // If decoding fails, assume no type tag string
-      }
+      // Decode arguments based on type tags
+      arguments = _decodeArguments(decoder, bytes, offset, typeTagString);
     }
 
     typeTagString ??= OscTypeTagString.empty();
@@ -166,12 +156,6 @@ class OscMessage extends OscPacket {
     var offset = startOffset;
 
     for (final typeTag in typeTagString.tags) {
-      if (offset >= bytes.length) {
-        throw OscDecodingException(
-          'Insufficient data for argument with type tag: $typeTag',
-        );
-      }
-
       final argument = _decodeArgument(
         decoder,
         bytes,

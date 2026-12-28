@@ -22,9 +22,15 @@ import 'package:dart_osc/src/osc_time_tag.dart';
 /// should be processed (immediately if the special "immediate" time tag is used).
 class OscBundle extends OscPacket {
   /// Creates an OSC Bundle with the given time tag and elements
+  ///
+  /// Throws an [ArgumentError] if a nested bundle has an earlier time tag than
+  /// this bundle. Nested bundles with an immediate time tag are always allowed.
   OscBundle(this.timeTag, this.elements) {
     _validateBundleConstraints();
   }
+
+  /// Creates a received bundle without checking the order of the time tags
+  OscBundle._decoded(this.timeTag, this.elements);
   static const String _bundleString = '#bundle';
 
   final OscTimeTag timeTag;
@@ -34,8 +40,9 @@ class OscBundle extends OscPacket {
   void _validateBundleConstraints() {
     for (final element in elements) {
       if (element is OscBundle) {
-        // OSC spec: nested bundle time tag must be >= parent time tag
-        if (element.timeTag.isBefore(timeTag)) {
+        // OSC spec: nested bundle time tag must be >= parent time tag.
+        // "Immediately" is not a point in time, so it can't be too early.
+        if (!element.timeTag.isImmediate && element.timeTag.isBefore(timeTag)) {
           throw ArgumentError(
             'Nested bundle time tag must be >= parent bundle time tag. '
             'Parent: ${timeTag.ntpTimestamp}, Child: ${element.timeTag.ntpTimestamp}',
@@ -80,6 +87,9 @@ class OscBundle extends OscPacket {
   }
 
   /// Decodes an OSC Bundle from binary data
+  ///
+  /// The order of nested time tags is not checked, so that messages are not
+  /// lost when a sender does not follow it.
   static OscBundle decode(final Uint8List bytes) {
     final decoder = OscDecoder();
     var offset = 0;
@@ -134,7 +144,7 @@ class OscBundle extends OscPacket {
       elements.add(element);
     }
 
-    return OscBundle(timeTag, elements);
+    return OscBundle._decoded(timeTag, elements);
   }
 
   /// Decodes a bundle element (message or nested bundle)

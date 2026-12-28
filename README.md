@@ -221,6 +221,21 @@ print(pattern2.matches(address3)); // true
 | `F` | `bool` | False (no data) |
 | `N` | `null` | Nil (no data) |
 | `I` | `double` | Infinitum (infinity, no data) |
+| `[` | `List<OscArgument>` | Array, ended by `]` in the type tag string |
+
+Arrays can be nested:
+
+```dart
+final message = OscMessage('/n_set', [
+  OscArgument.int32(1000),
+  OscArgument.string('freqs'),
+  OscArgument.array([OscArgument.float32(440), OscArgument.float32(660)]),
+]);
+print(message.typeTagString); // ,is[ff]
+
+final elements = message.arguments.last.value as List<OscArgument>;
+print(elements.first.value); // 440.0
+```
 
 ## Pattern Matching Features
 OSC address patterns support powerful matching capabilities:

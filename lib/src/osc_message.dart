@@ -100,6 +100,11 @@ class OscMessage extends OscPacket {
         return encoder.encodeNil();
       case 'I':
         return encoder.encodeInfinitum();
+      case '[':
+        return <int>[
+          for (final element in argument.value as List<OscArgument>)
+            ..._encodeArgument(encoder, element),
+        ];
       default:
         throw OscEncodingException(
           'Unknown argument type: ${argument.typeTag}',
@@ -152,10 +157,29 @@ class OscMessage extends OscPacket {
     final int startOffset,
     final OscTypeTagString typeTagString,
   ) {
-    final arguments = <OscArgument>[];
+    var arguments = <OscArgument>[];
     var offset = startOffset;
 
+    // Argument lists that are interrupted by an array that is still open
+    final enclosing = <List<OscArgument>>[];
+
     for (final typeTag in typeTagString.tags) {
+      if (typeTag == '[') {
+        enclosing.add(arguments);
+        arguments = <OscArgument>[];
+        continue;
+      }
+      if (typeTag == ']') {
+        if (enclosing.isEmpty) {
+          throw OscDecodingException(
+            'Array end without start in type tag string: $typeTagString',
+          );
+        }
+        final array = OscArgument.array(arguments);
+        arguments = enclosing.removeLast()..add(array);
+        continue;
+      }
+
       final argument = _decodeArgument(
         decoder,
         bytes,
@@ -164,6 +188,12 @@ class OscMessage extends OscPacket {
       );
       arguments.add(argument.argument);
       offset += argument.bytesRead;
+    }
+
+    if (enclosing.isNotEmpty) {
+      throw OscDecodingException(
+        'Array start without end in type tag string: $typeTagString',
+      );
     }
 
     return arguments;

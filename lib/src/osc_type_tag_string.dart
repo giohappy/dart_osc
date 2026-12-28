@@ -10,8 +10,12 @@ import 'package:dart_osc/src/osc_exceptions.dart';
 /// characters corresponding to the types of OSC Arguments in a message.
 class OscTypeTagString {
   /// Creates a type tag string from a list of OSC arguments
+  ///
+  /// An array argument adds '[', the tags of its elements and ']', so there
+  /// can be more tags than arguments.
   factory OscTypeTagString(List<OscArgument> arguments) {
-    final tags = arguments.map((arg) => arg.typeTag).toList();
+    final tags = <String>[];
+    _addTags(tags, arguments);
     return OscTypeTagString._(tags);
   }
 
@@ -62,6 +66,17 @@ class OscTypeTagString {
     for (final tag in tags) {
       if (!_isValidTypeTag(tag)) {
         throw OscFormatException('Unrecognized OSC type tag: "$tag"');
+      }
+    }
+  }
+
+  /// Adds the type tags of the arguments, including those inside arrays
+  static void _addTags(List<String> tags, List<OscArgument> arguments) {
+    for (final argument in arguments) {
+      tags.add(argument.typeTag);
+      if (argument.typeTag == '[') {
+        _addTags(tags, argument.value as List<OscArgument>);
+        tags.add(']');
       }
     }
   }

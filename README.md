@@ -72,12 +72,12 @@ receiver.close();
 ### Event-Driven Communication
 
 ```dart
-// Create an OSC client with event handling
-final client = OscUdpClient();
-await client.listen(port: 9000);
+// Create a socket with event handling
+final socket = OscUdpSocket();
+await socket.bind(port: 9000, eventDriven: true);
 
 // Handle incoming packets
-client.onPacket.listen((event) {
+socket.onPacket!.listen((event) {
   print('Received from ${event.remoteAddress}:${event.remotePort}');
 
   if (event.isMessage) {
@@ -90,16 +90,16 @@ client.onPacket.listen((event) {
 });
 
 // Handle errors
-client.onError.listen((error) {
+socket.onError!.listen((error) {
   print('Error: ${error.message}');
 });
 
 // Send messages
 final message = OscMessage('/osc/test', [OscArgument.string('hello')]);
-await client.sendToHost(message, 'localhost', 9001);
+await socket.sendToHost(message, 'localhost', 9001);
 
 // Clean up
-await client.dispose();
+await socket.close();
 ```
 
 ### Streaming Data
@@ -107,11 +107,11 @@ await client.dispose();
 ```dart
 // Set up a streaming receiver
 final socket = OscUdpSocket();
-await socket.bind(port: 9000);
+await socket.bind(port: 9000, eventDriven: true);
 
-final stream = socket.receivePackets();
-await for (final packetData in stream) {
-  final message = packetData.asMessage;
+await for (final event in socket.onPacket!) {
+  if (!event.isMessage) continue;
+  final message = event.asMessage;
   print('Stream data: ${message.addressPattern}');
 
   // Process the streaming data
@@ -282,7 +282,8 @@ final specificTime = OscTimeTag.fromDateTime(
 );
 
 // From NTP timestamp
-final ntpTime = OscTimeTag.fromNtpTimestamp(0x83AA7E80);
+// (seconds since 1900 in the high 32 bits, fraction in the low 32 bits)
+final ntpTime = OscTimeTag.fromNtpTimestamp(0x83AA7E80 << 32); // 1970-01-01
 
 // Convert back to DateTime
 final dateTime = specificTime.toDateTime();
@@ -301,27 +302,29 @@ await socket.bind(port: 9000);
 
 // Configure socket options
 socket.setBroadcast(enabled: true);  // Enable broadcast
-socket.setReceiveBufferSize(16384);  // Set buffer sizes
-socket.setSendBufferSize(16384);
 
 // Join multicast group
-socket.joinMulticast(InternetAddress('224.0.0.1'));
+await socket.joinMulticast(InternetAddress('224.0.0.1'));
 ```
 
 ### Client/Server Pattern
 ```dart
 // OSC Server
-final server = OscUdpClient();
-await server.listen(port: 9000);
+final server = OscUdpSocket();
+await server.bind(port: 9000, eventDriven: true);
 
-server.onPacket.listen((event) async {
+server.onPacket!.listen((event) {
   if (event.isMessage) {
     final message = event.asMessage;
 
     // Handle different message types
     if (message.addressPattern.toString().startsWith('/synth/')) {
-      // Process synthesizer commands
-      await handleSynthMessage(server, message, event.remoteAddress, event.remotePort);
+      // Process synthesizer commands, then reply to the sender
+      server.sendPacket(
+        OscMessage('/synth/ok', []),
+        event.remoteAddress,
+        event.remotePort,
+      );
     }
   }
 });
@@ -340,11 +343,11 @@ client.sendPacket(
 
 ### Error Handling
 ```dart
-final client = OscUdpClient();
-await client.listen(port: 9000);
+final socket = OscUdpSocket();
+await socket.bind(port: 9000, eventDriven: true);
 
 // Handle network errors
-client.onError.listen((error) {
+socket.onError!.listen((error) {
   print('Network error: ${error.message}');
   if (error.remoteAddress != null) {
     print('From: ${error.remoteAddress}:${error.remotePort}');
@@ -361,7 +364,7 @@ client.onError.listen((error) {
 import 'dart:typed_data';
 
 // Generic packet decoding
-Uint8List packetData = /* your packet data */;
+// (packetData is a Uint8List, for example from a socket or a file)
 final packet = OscPacket.decode(packetData);
 
 if (packet.isMessage) {
@@ -440,10 +443,9 @@ This library follows SOLID principles and clean architecture:
 - `OscEncoder`/`OscDecoder`: Binary format conversion
 
 **Networking:**
-- `OscUdpSocket`: Simple UDP socket wrapper for OSC communication
-- `OscUdpClient`: Event-driven UDP client with error handling
-- `OscPacketData`: Container for received packets with metadata
-- `OscPacketEvent`/`OscErrorEvent`: Event objects for async communication
+- `OscUdpSocket`: UDP socket for sending and receiving, with direct calls or event streams
+- `OscPacketEvent`: Received packet with its sender and arrival time
+- `OscErrorEvent`: Error reported in event-driven mode
 
 ## Specification Compliance
 This implementation fully complies with the OSC 1.0 specification:

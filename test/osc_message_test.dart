@@ -220,6 +220,15 @@ void main() {
     });
 
     group('OSC Message', () {
+      final arrayBytes = <int>[
+        0x2f, 0x61, 0x00, 0x00, // "/a\0\0"
+        0x2c, 0x73, 0x5b, 0x66, // ",s[f"
+        0x66, 0x5d, 0x00, 0x00, // "f]\0\0"
+        0x78, 0x00, 0x00, 0x00, // "x\0\0\0"
+        0x3f, 0x80, 0x00, 0x00, // 1.0
+        0x40, 0x00, 0x00, 0x00, // 2.0
+      ];
+
       test('should create simple message with no arguments', () {
         final message = OscMessage('/test', <OscArgument>[]);
         expect(message.addressPattern.toString(), equals('/test'));
@@ -487,6 +496,105 @@ void main() {
         );
         expect(message.addressPattern.toString(), equals('/a'));
         expect(message.arguments, isEmpty);
+      });
+
+      test('should encode array arguments', () {
+        final message = OscMessage('/a', <OscArgument>[
+          OscArgument.string('x'),
+          OscArgument.array(<OscArgument>[
+            OscArgument.float32(1),
+            OscArgument.float32(2),
+          ]),
+        ]);
+
+        expect(message.typeTagString.toString(), equals(',s[ff]'));
+        expect(message.encode(), equals(arrayBytes));
+      });
+
+      test('should decode array arguments', () {
+        final message = OscMessage.decode(Uint8List.fromList(arrayBytes));
+
+        expect(message.typeTagString.toString(), equals(',s[ff]'));
+        expect(message.arguments.length, equals(2));
+        expect(message.arguments[0].value, equals('x'));
+
+        final array = message.arguments[1];
+        expect(array.typeTag, equals('['));
+        expect(array.hasData, isTrue);
+        expect(
+          (array.value as List<OscArgument>).map((arg) => arg.value),
+          equals(<double>[1, 2]),
+        );
+        expect(message.encode(), equals(arrayBytes));
+      });
+
+      test('should decode nested and empty arrays', () {
+        final bytes = Uint8List.fromList(<int>[
+          0x2f, 0x61, 0x00, 0x00, // "/a\0\0"
+          0x2c, 0x5b, 0x69, 0x5b, // ",[i["
+          0x69, 0x54, 0x5d, 0x5d, // "iT]]"
+          0x69, 0x5b, 0x5d, 0x00, // "i[]\0"
+          0x00, 0x00, 0x00, 0x01, // 1
+          0x00, 0x00, 0x00, 0x02, // 2
+          0x00, 0x00, 0x00, 0x03, // 3
+        ]);
+        final message = OscMessage.decode(bytes);
+
+        expect(
+          message.arguments,
+          equals(<OscArgument>[
+            OscArgument.array(<OscArgument>[
+              OscArgument.int32(1),
+              OscArgument.array(<OscArgument>[
+                OscArgument.int32(2),
+                OscArgument.true_(),
+              ]),
+            ]),
+            OscArgument.int32(3),
+            OscArgument.array(<OscArgument>[]),
+          ]),
+        );
+        expect(message.arguments.last.hasData, isFalse);
+        expect(message.encode(), equals(bytes));
+      });
+
+      test('should throw on unbalanced array brackets', () {
+        final unclosed = Uint8List.fromList(<int>[
+          0x2f, 0x61, 0x00, 0x00, // "/a\0\0"
+          0x2c, 0x5b, 0x69, 0x00, // ",[i\0"
+          0x00, 0x00, 0x00, 0x01, // 1
+        ]);
+        expect(
+          () => OscMessage.decode(unclosed),
+          throwsA(isA<OscDecodingException>()),
+        );
+
+        final unopened = Uint8List.fromList(<int>[
+          0x2f, 0x61, 0x00, 0x00, // "/a\0\0"
+          0x2c, 0x69, 0x5d, 0x00, // ",i]\0"
+          0x00, 0x00, 0x00, 0x01, // 1
+        ]);
+        expect(
+          () => OscMessage.decode(unopened),
+          throwsA(isA<OscDecodingException>()),
+        );
+      });
+
+      test('should compare array arguments by value', () {
+        OscArgument array(double last) => OscArgument.array(<OscArgument>[
+              OscArgument.float32(1),
+              OscArgument.float32(last),
+            ]);
+
+        expect(array(2), equals(array(2)));
+        expect(array(2).hashCode, equals(array(2).hashCode));
+        expect(array(2), isNot(equals(array(3))));
+        expect(
+          array(2),
+          isNot(
+            equals(OscArgument.array(<OscArgument>[OscArgument.float32(1)])),
+          ),
+        );
       });
 
       test('should validate message size is multiple of 4', () {

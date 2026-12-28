@@ -204,7 +204,7 @@ print(pattern2.matches(address3)); // true
 |----------|-----------|-------------|
 | `i` | `int` | 32-bit signed integer |
 | `f` | `double` | 32-bit IEEE 754 float |
-| `s` | `String` | OSC-string (null-terminated, 32-bit aligned) |
+| `s` | `String` | OSC-string (UTF-8, null-terminated, 32-bit aligned) |
 | `b` | `Uint8List` | OSC-blob (size + data, 32-bit aligned) |
 
 ### Extended Types
@@ -213,7 +213,7 @@ print(pattern2.matches(address3)); // true
 | `h` | `int` | 64-bit signed integer |
 | `d` | `double` | 64-bit IEEE 754 double |
 | `t` | `OscTimeTag` | OSC time tag (NTP timestamp) |
-| `S` | `String` | Alternate string type (symbol) |
+| `S` | `String` | Alternate string type (symbol, UTF-8) |
 | `c` | `String` | ASCII character (32-bit) |
 | `r` | `int` | 32-bit RGBA color |
 | `m` | `List<int>` | 4-byte MIDI message |

@@ -198,9 +198,14 @@ void main() {
           throwsA(isA<OscArgumentException>()),
         );
         expect(
-          () => OscArgument.string('héllo'),
+          () => OscArgument.symbol('hel\x00lo'),
           throwsA(isA<OscArgumentException>()),
         );
+      });
+
+      test('should accept non-ASCII string and symbol arguments', () {
+        expect(OscArgument.string('héllo').value, equals('héllo'));
+        expect(OscArgument.symbol('héllo').value, equals('héllo'));
       });
 
       test('should reject invalid char argument', () {
@@ -308,6 +313,80 @@ void main() {
           expect(encoded.length, equals(40));
         },
       );
+
+      test('should encode string arguments as UTF-8', () {
+        final message = OscMessage('/a', <OscArgument>[
+          OscArgument.string('é'),
+          OscArgument.symbol('日本'),
+          OscArgument.string('🎹'),
+        ]);
+
+        expect(
+          message.encode(),
+          equals(<int>[
+            0x2f, 0x61, 0x00, 0x00, // "/a\0\0"
+            0x2c, 0x73, 0x53, 0x73, // ",sSs"
+            0x00, 0x00, 0x00, 0x00, // "\0\0\0\0"
+            0xc3, 0xa9, 0x00, 0x00, // "é\0\0" (2 bytes)
+            0xe6, 0x97, 0xa5, 0xe6, // "日本\0\0" (3 bytes each)
+            0x9c, 0xac, 0x00, 0x00,
+            0xf0, 0x9f, 0x8e, 0xb9, // "🎹\0\0\0\0" (4 bytes)
+            0x00, 0x00, 0x00, 0x00,
+          ]),
+        );
+      });
+
+      test('should decode string arguments as UTF-8', () {
+        final message = OscMessage.decode(
+          Uint8List.fromList(<int>[
+            0x2f, 0x61, 0x00, 0x00, // "/a\0\0"
+            0x2c, 0x73, 0x53, 0x69, // ",sSi"
+            0x00, 0x00, 0x00, 0x00, // "\0\0\0\0"
+            0x63, 0x61, 0x66, 0xc3, // "café\0\0\0"
+            0xa9, 0x00, 0x00, 0x00,
+            0xe6, 0x97, 0xa5, 0x00, // "日\0"
+            0x00, 0x00, 0x00, 0x2a, // 42
+          ]),
+        );
+
+        expect(
+          message.arguments.map((arg) => arg.value),
+          equals(<Object>['café', '日', 42]),
+        );
+      });
+
+      test('should replace malformed UTF-8 in string arguments', () {
+        final message = OscMessage.decode(
+          Uint8List.fromList(<int>[
+            0x2f, 0x61, 0x00, 0x00, // "/a\0\0"
+            0x2c, 0x73, 0x69, 0x00, // ",si\0"
+            0x63, 0x61, 0x66, 0xe9, // "café\0\0\0\0" in Latin-1
+            0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x2a, // 42
+          ]),
+        );
+
+        expect(
+          message.arguments.map((arg) => arg.value),
+          equals(<Object>['caf\uFFFD', 42]),
+        );
+      });
+
+      test('should reject non-ASCII addresses', () {
+        expect(
+          () => OscMessage('/é', <OscArgument>[]),
+          throwsArgumentError,
+        );
+        expect(
+          () => OscMessage.decode(
+            Uint8List.fromList(<int>[
+              0x2f, 0xc3, 0xa9, 0x00, // "/é\0"
+              0x2c, 0x00, 0x00, 0x00, // ",\0\0\0"
+            ]),
+          ),
+          throwsA(isA<OscDecodingException>()),
+        );
+      });
 
       test('should decode message correctly', () {
         final bytes = Uint8List.fromList(<int>[

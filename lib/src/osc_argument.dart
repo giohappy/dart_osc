@@ -25,15 +25,13 @@ class OscArgument {
   factory OscArgument.float32(final double value) => OscArgument._('f', value);
 
   /// Creates a string argument (type tag 's')
+  ///
+  /// The value is sent as UTF-8, which is identical to ASCII for ASCII text.
   factory OscArgument.string(final String value) {
-    // Validate that string contains only ASCII characters
-    for (var i = 0; i < value.length; i++) {
-      final codeUnit = value.codeUnitAt(i);
-      if (codeUnit > 127 || codeUnit == 0) {
-        throw OscArgumentException(
-          'OSC string must contain only non-null ASCII characters: "$value"',
-        );
-      }
+    if (value.contains('\x00')) {
+      throw OscArgumentException(
+        'OSC string must not contain null characters: "$value"',
+      );
     }
     return OscArgument._('s', value);
   }
@@ -68,15 +66,13 @@ class OscArgument {
   factory OscArgument.double64(final double value) => OscArgument._('d', value);
 
   /// Creates an alternate string argument (type tag 'S') - extended type
+  ///
+  /// The value is sent as UTF-8, which is identical to ASCII for ASCII text.
   factory OscArgument.symbol(final String value) {
-    // Same validation as regular string
-    for (var i = 0; i < value.length; i++) {
-      final codeUnit = value.codeUnitAt(i);
-      if (codeUnit > 127 || codeUnit == 0) {
-        throw OscArgumentException(
-          'OSC symbol must contain only non-null ASCII characters: "$value"',
-        );
-      }
+    if (value.contains('\x00')) {
+      throw OscArgumentException(
+        'OSC symbol must not contain null characters: "$value"',
+      );
     }
     return OscArgument._('S', value);
   }

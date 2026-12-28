@@ -74,7 +74,7 @@ class OscMessage extends OscPacket {
       case 'f':
         return encoder.encodeFloat32(argument.value as double);
       case 's':
-        return encoder.encodeString(argument.value as String);
+        return encoder.encodeString(argument.value as String, allowUtf8: true);
       case 'b':
         return encoder.encodeBlob(argument.value as Uint8List);
       case 'h':
@@ -84,7 +84,7 @@ class OscMessage extends OscPacket {
       case 'd':
         return encoder.encodeDouble64(argument.value as double);
       case 'S':
-        return encoder.encodeString(argument.value as String);
+        return encoder.encodeString(argument.value as String, allowUtf8: true);
       case 'c':
         return encoder.encodeChar(argument.value as String);
       case 'r':
@@ -209,7 +209,7 @@ class OscMessage extends OscPacket {
           bytesRead: result.bytesRead,
         );
       case 's':
-        final result = decoder.decodeString(bytes, offset);
+        final result = decoder.decodeString(bytes, offset, allowUtf8: true);
         return (
           argument: OscArgument.string(result.value),
           bytesRead: result.bytesRead,
@@ -248,7 +248,7 @@ class OscMessage extends OscPacket {
           bytesRead: result.bytesRead,
         );
       case 'S':
-        final result = decoder.decodeString(bytes, offset);
+        final result = decoder.decodeString(bytes, offset, allowUtf8: true);
         return (
           argument: OscArgument.symbol(result.value),
           bytesRead: result.bytesRead,

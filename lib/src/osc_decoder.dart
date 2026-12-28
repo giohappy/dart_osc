@@ -43,7 +43,14 @@ class OscDecoder {
   }
 
   /// Decodes an OSC-string with null termination and 32-bit alignment padding
-  DecodeResult<String> decodeString(final Uint8List bytes, final int offset) {
+  ///
+  /// The OSC specification only allows ASCII characters. With [allowUtf8] the
+  /// string is decoded as UTF-8, and malformed bytes become U+FFFD.
+  DecodeResult<String> decodeString(
+    final Uint8List bytes,
+    final int offset, {
+    bool allowUtf8 = false,
+  }) {
     if (bytes.length <= offset) {
       throw OscDecodingException(
         'Insufficient bytes for string at offset $offset',
@@ -69,15 +76,17 @@ class OscDecoder {
     final stringBytes = bytes.sublist(offset, nullIndex);
 
     // Validate ASCII
-    for (final byte in stringBytes) {
-      if (byte > 127) {
-        throw const OscDecodingException(
-          'Non-ASCII character found in OSC string',
-        );
+    if (!allowUtf8) {
+      for (final byte in stringBytes) {
+        if (byte > 127) {
+          throw const OscDecodingException(
+            'Non-ASCII character found in OSC string',
+          );
+        }
       }
     }
 
-    final string = utf8.decode(stringBytes);
+    final string = utf8.decode(stringBytes, allowMalformed: true);
 
     // Calculate total bytes read including padding to 32-bit boundary
     final stringLength = nullIndex - offset + 1; // +1 for null terminator

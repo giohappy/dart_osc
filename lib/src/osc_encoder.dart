@@ -28,18 +28,22 @@ class OscEncoder {
   }
 
   /// Encodes an OSC-string with null termination and 32-bit alignment padding
-  List<int> encodeString(final String value) {
-    // Validate that string contains only ASCII characters
+  ///
+  /// The OSC specification only allows ASCII characters. With [allowUtf8] any
+  /// other character is encoded as UTF-8.
+  List<int> encodeString(final String value, {bool allowUtf8 = false}) {
+    // Validate that string contains only allowed characters
     for (var i = 0; i < value.length; i++) {
       final codeUnit = value.codeUnitAt(i);
-      if (codeUnit > 127 || codeUnit == 0) {
+      if (codeUnit == 0 || (codeUnit > 127 && !allowUtf8)) {
         throw ArgumentError(
-          'OSC-string must contain only non-null ASCII characters: "$value"',
+          'OSC-string must contain only non-null '
+          '${allowUtf8 ? '' : 'ASCII '}characters: "$value"',
         );
       }
     }
 
-    // Convert to UTF-8 bytes (which is ASCII for valid input)
+    // Convert to UTF-8 bytes (which is ASCII for ASCII input)
     final stringBytes = utf8.encode(value);
 
     // Add null terminator

@@ -217,6 +217,24 @@ void main() {
           throwsA(isA<OscArgumentException>()),
         );
       });
+
+      test('should have equal hash codes for equal arguments', () {
+        final blob1 = OscArgument.blob(Uint8List.fromList(<int>[1, 2, 3]));
+        final blob2 = OscArgument.blob(Uint8List.fromList(<int>[1, 2, 3]));
+        expect(blob1, equals(blob2));
+        expect(blob1.hashCode, equals(blob2.hashCode));
+
+        final midi1 = OscArgument.midi(0, 0x90, 60, 127);
+        final midi2 = OscArgument.midi(0, 0x90, 60, 127);
+        expect(midi1, equals(midi2));
+        expect(midi1.hashCode, equals(midi2.hashCode));
+
+        final messages = <OscMessage>{
+          OscMessage('/a', <OscArgument>[blob1, midi1]),
+          OscMessage('/a', <OscArgument>[blob2, midi2]),
+        };
+        expect(messages.length, equals(1));
+      });
     });
 
     group('OSC Message', () {

@@ -123,6 +123,58 @@ void main() {
         },
       );
 
+      test('should allow immediate bundle inside a timed bundle', () {
+        const parentTimeTag = OscTimeTag.fromNtpTimestamp(
+          0x0000000200000000,
+        );
+        final innerBundle = OscBundle(
+          const OscTimeTag.immediate(),
+          <OscPacket>[],
+        );
+
+        expect(
+          () => OscBundle(parentTimeTag, <OscPacket>[innerBundle]),
+          returnsNormally,
+        );
+      });
+
+      test('should decode immediate bundle inside a timed bundle', () {
+        final bytes = Uint8List.fromList(<int>[
+          0x23, 0x62, 0x75, 0x6e, 0x64, 0x6c, 0x65, 0x00, // "#bundle\0"
+          0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, // 2 seconds
+          0x00, 0x00, 0x00, 0x1c, // element size = 28
+          0x23, 0x62, 0x75, 0x6e, 0x64, 0x6c, 0x65, 0x00, // "#bundle\0"
+          0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, // immediate
+          0x00, 0x00, 0x00, 0x08, // element size = 8
+          0x2f, 0x61, 0x00, 0x00, // "/a\0\0"
+          0x2c, 0x00, 0x00, 0x00, // ",\0\0\0"
+        ]);
+
+        final bundle = OscBundle.decode(bytes);
+        expect(bundle.timeTag.ntpTimestamp, equals(0x0000000200000000));
+        final innerBundle = bundle.elements.single as OscBundle;
+        expect(innerBundle.timeTag.isImmediate, isTrue);
+        expect(
+          bundle.getAllMessages().single.addressPattern.toString(),
+          equals('/a'),
+        );
+        expect(bundle.encode(), equals(bytes));
+      });
+
+      test('should decode nested bundle earlier than its parent', () {
+        final bytes = Uint8List.fromList(<int>[
+          0x23, 0x62, 0x75, 0x6e, 0x64, 0x6c, 0x65, 0x00, // "#bundle\0"
+          0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, // 2 seconds
+          0x00, 0x00, 0x00, 0x10, // element size = 16
+          0x23, 0x62, 0x75, 0x6e, 0x64, 0x6c, 0x65, 0x00, // "#bundle\0"
+          0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, // 1 second
+        ]);
+
+        final bundle = OscBundle.decode(bytes);
+        final innerBundle = bundle.elements.single as OscBundle;
+        expect(innerBundle.timeTag.ntpTimestamp, equals(0x0000000100000000));
+      });
+
       test('should encode empty bundle correctly', () {
         final bundle = OscBundle(
           const OscTimeTag.immediate(),

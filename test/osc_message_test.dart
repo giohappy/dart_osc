@@ -396,6 +396,99 @@ void main() {
         },
       );
 
+      test('should decode trailing arguments without data', () {
+        final onlyTrue = OscMessage.decode(
+          Uint8List.fromList(<int>[
+            0x2f, 0x61, 0x00, 0x00, // "/a\0\0"
+            0x2c, 0x54, 0x00, 0x00, // ",T\0\0"
+          ]),
+        );
+        expect(onlyTrue.typeTagString.toString(), equals(',T'));
+        expect(onlyTrue.arguments, equals(<OscArgument>[OscArgument.true_()]));
+
+        final intThenAll = OscMessage.decode(
+          Uint8List.fromList(<int>[
+            0x2f, 0x61, 0x00, 0x00, // "/a\0\0"
+            0x2c, 0x69, 0x54, 0x46, // ",iTF"
+            0x4e, 0x49, 0x00, 0x00, // "NI\0\0"
+            0x00, 0x00, 0x00, 0x2a, // 42
+          ]),
+        );
+        expect(
+          intThenAll.arguments,
+          equals(<OscArgument>[
+            OscArgument.int32(42),
+            OscArgument.true_(),
+            OscArgument.false_(),
+            OscArgument.nil(),
+            OscArgument.infinitum(),
+          ]),
+        );
+      });
+
+      test('should throw when argument data is truncated', () {
+        final missing = Uint8List.fromList(<int>[
+          0x2f, 0x61, 0x00, 0x00, // "/a\0\0"
+          0x2c, 0x69, 0x00, 0x00, // ",i\0\0" (but no int32)
+        ]);
+        expect(
+          () => OscMessage.decode(missing),
+          throwsA(isA<OscDecodingException>()),
+        );
+
+        final secondMissing = Uint8List.fromList(<int>[
+          0x2f, 0x61, 0x00, 0x00, // "/a\0\0"
+          0x2c, 0x69, 0x73, 0x00, // ",is\0" (but no string)
+          0x00, 0x00, 0x00, 0x2a, // 42
+        ]);
+        expect(
+          () => OscMessage.decode(secondMissing),
+          throwsA(isA<OscDecodingException>()),
+        );
+      });
+
+      test('should throw on unknown type tag', () {
+        final bytes = Uint8List.fromList(<int>[
+          0x2f, 0x61, 0x00, 0x00, // "/a\0\0"
+          0x2c, 0x78, 0x00, 0x00, // ",x\0\0"
+          0x00, 0x00, 0x00, 0x2a,
+        ]);
+        expect(
+          () => OscMessage.decode(bytes),
+          throwsA(isA<OscDecodingException>()),
+        );
+      });
+
+      test('should throw on unterminated type tag string', () {
+        final bytes = Uint8List.fromList(<int>[
+          0x2f, 0x61, 0x00, 0x00, // "/a\0\0"
+          0x2c, 0x69, 0x69, 0x69, // ",iii" (no null terminator)
+        ]);
+        expect(
+          () => OscMessage.decode(bytes),
+          throwsA(isA<OscDecodingException>()),
+        );
+      });
+
+      test('should decode message that ends after the address', () {
+        final message = OscMessage.decode(
+          Uint8List.fromList(<int>[0x2f, 0x61, 0x00, 0x00]), // "/a\0\0"
+        );
+        expect(message.addressPattern.toString(), equals('/a'));
+        expect(message.arguments, isEmpty);
+      });
+
+      test('should ignore non-ASCII data when type tag string is missing', () {
+        final message = OscMessage.decode(
+          Uint8List.fromList(<int>[
+            0x2f, 0x61, 0x00, 0x00, // "/a\0\0"
+            0xbf, 0x9d, 0xf3, 0xb6, // -1.234 as float32 (but no type tag)
+          ]),
+        );
+        expect(message.addressPattern.toString(), equals('/a'));
+        expect(message.arguments, isEmpty);
+      });
+
       test('should validate message size is multiple of 4', () {
         final message = OscMessage('/test', <OscArgument>[
           OscArgument.float32(440),

@@ -16,6 +16,10 @@ import 'package:dart_osc/src/osc_packet.dart';
 /// approaches for maximum flexibility.
 class OscUdpSocket {
   RawDatagramSocket? _socket;
+
+  // The socket can only be listened to once, and it closes itself when that
+  // subscription is cancelled. The subscription is therefore kept until the
+  // socket is closed, and paused while nothing is waiting for packets.
   StreamSubscription<RawSocketEvent>? _socketSubscription;
   final List<StreamSubscription<RawSocketEvent>> _subscriptions =
       <StreamSubscription<RawSocketEvent>>[];
@@ -23,6 +27,9 @@ class OscUdpSocket {
   // Stream controllers for event-driven approach
   StreamController<OscPacketEvent>? _packetController;
   StreamController<OscErrorEvent>? _errorController;
+
+  // The receivePacket() call that is waiting for a packet, if any
+  Completer<OscPacketEvent?>? _pendingReceive;
 
   /// Stream of received OSC packets (only available when using event-driven mode)
   Stream<OscPacketEvent>? get onPacket => _packetController?.stream;
@@ -85,23 +92,38 @@ class OscUdpSocket {
     _packetController = StreamController<OscPacketEvent>.broadcast();
     _errorController = StreamController<OscErrorEvent>.broadcast();
 
+    _startListening();
+  }
+
+  /// Disables event-driven mode and stops automatic packet handling
+  ///
+  /// The socket stays bound, so it can still send packets and receive them
+  /// with [receivePacket].
+  Future<void> disableEventDrivenMode() async {
+    if (!isEventDriven) return;
+    _socketSubscription?.pause();
+
+    final packetController = _packetController;
+    final errorController = _errorController;
+    _packetController = null;
+    _errorController = null;
+
+    await packetController?.close();
+    await errorController?.close();
+  }
+
+  /// Listens to the socket, or resumes the existing paused subscription
+  void _startListening() {
+    final subscription = _socketSubscription;
+    if (subscription != null) {
+      subscription.resume();
+      return;
+    }
     _socketSubscription = _socket!.listen(
       _handleSocketEvent,
       onError: _handleSocketError,
       onDone: _handleSocketDone,
     );
-  }
-
-  /// Disables event-driven mode and stops automatic packet handling
-  Future<void> disableEventDrivenMode() async {
-    await _socketSubscription?.cancel();
-    _socketSubscription = null;
-
-    await _packetController?.close();
-    _packetController = null;
-
-    await _errorController?.close();
-    _errorController = null;
   }
 
   /// Closes the socket and cleans up resources
@@ -111,6 +133,12 @@ class OscUdpSocket {
       await subscription.cancel();
     }
     _subscriptions.clear();
+
+    // Cancelling the subscription also closes the socket
+    final socketSubscription = _socketSubscription;
+    _socketSubscription = null;
+    await socketSubscription?.cancel();
+    _finishReceive()?.complete(null);
 
     // Disable event-driven mode
     await disableEventDrivenMode();
@@ -215,6 +243,9 @@ class OscUdpSocket {
   /// Receives a single OSC packet (only available in direct mode)
   ///
   /// [timeout] - Maximum time to wait for a packet
+  ///
+  /// Can be called repeatedly, but only one call can wait at a time. Returns
+  /// null if the timeout expires or the socket is closed while waiting.
   Future<OscPacketEvent?> receivePacket([Duration? timeout]) async {
     if (_socket == null) {
       throw StateError('Socket is not bound. Call bind() first.');
@@ -226,50 +257,32 @@ class OscUdpSocket {
       );
     }
 
-    final completer = Completer<OscPacketEvent?>();
-    Timer? timer;
-
-    if (timeout != null) {
-      timer = Timer(timeout, () {
-        if (!completer.isCompleted) {
-          completer.complete(null);
-        }
-      });
+    if (_pendingReceive != null) {
+      throw StateError('Another receivePacket() call is already waiting.');
     }
 
-    late StreamSubscription<RawSocketEvent> subscription;
-    subscription = _socket!.listen((event) async {
-      if (event == RawSocketEvent.read) {
-        final datagram = _socket!.receive();
-        if (datagram != null && !completer.isCompleted) {
-          timer?.cancel();
-          await subscription.cancel();
-
-          try {
-            final packet = OscPacket.decode(datagram.data);
-            completer.complete(
-              OscPacketEvent(
-                packet,
-                remoteAddress: datagram.address,
-                remotePort: datagram.port,
-                timestamp: DateTime.now(),
-              ),
-            );
-          } catch (e) {
-            completer.completeError(
-              OscDecodingException('Failed to decode OSC packet: $e'),
-            );
-          }
-        }
-      }
-    });
+    _startListening();
+    final completer = _pendingReceive = Completer<OscPacketEvent?>();
+    final timer = timeout == null
+        ? null
+        : Timer(timeout, () => _finishReceive()?.complete(null));
 
     try {
       return await completer.future;
     } finally {
       timer?.cancel();
-      await subscription.cancel();
     }
+  }
+
+  /// Ends the waiting [receivePacket] call and returns it for completion
+  ///
+  /// Packets that arrive from now on stay in the socket until the next call.
+  Completer<OscPacketEvent?>? _finishReceive() {
+    final pendingReceive = _pendingReceive;
+    if (pendingReceive == null) return null;
+    _pendingReceive = null;
+    _socketSubscription?.pause();
+    return pendingReceive;
   }
 
   /// Multicast support
@@ -328,13 +341,36 @@ class OscUdpSocket {
     _socket!.broadcastEnabled = enabled;
   }
 
-  // Event-driven mode handlers
+  // Socket event handlers
   void _handleSocketEvent(RawSocketEvent event) {
     if (event == RawSocketEvent.read) {
       final datagram = _socket!.receive();
       if (datagram != null) {
-        _handleIncomingDatagram(datagram);
+        if (isEventDriven) {
+          _handleIncomingDatagram(datagram);
+        } else {
+          _completeReceive(datagram);
+        }
       }
+    }
+  }
+
+  void _completeReceive(Datagram datagram) {
+    final pendingReceive = _finishReceive();
+    try {
+      final packet = OscPacket.decode(datagram.data);
+      pendingReceive?.complete(
+        OscPacketEvent(
+          packet,
+          remoteAddress: datagram.address,
+          remotePort: datagram.port,
+          timestamp: DateTime.now(),
+        ),
+      );
+    } catch (e) {
+      pendingReceive?.completeError(
+        OscDecodingException('Failed to decode OSC packet: $e'),
+      );
     }
   }
 
@@ -362,12 +398,15 @@ class OscUdpSocket {
     }
   }
 
-  void _handleSocketError(dynamic error) {
+  void _handleSocketError(Object error) {
+    _finishReceive()?.completeError(error);
     _errorController?.add(OscErrorEvent('Socket error occurred', error: error));
   }
 
   void _handleSocketDone() {
     _socket = null;
+    _socketSubscription = null;
+    _finishReceive()?.complete(null);
     disableEventDrivenMode();
   }
 }
